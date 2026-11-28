@@ -231,6 +231,19 @@ try {
             upl_revoke($h, $user);
             df_json(['ok' => true]);
         }
+        case 'upl_sms': { /* لینک بارگذاری با پیامک الگو (sms.ir) برای مشتری */
+            if (!df_perm_any(['acc', 'customers'])) df_json(['ok' => false, 'error' => 'دسترسی ندارید'], 403);
+            $h = (string)($in['id'] ?? '');
+            $l = preg_match('/^[a-f0-9]{64}$/', $h) ? (upl_db()['links'][$h] ?? null) : null;
+            if (!$l) df_json(['ok' => false, 'error' => 'لینک پیدا نشد.'], 404);
+            if (($st = upl_state($l)) !== 'active') df_json(['ok' => false, 'error' => upl_blocked_msg($st)], 400);
+            $t = df_dec((string)base64_decode((string)($l['te'] ?? '')), $dek, 'tok');
+            if (!$t) df_json(['ok' => false, 'error' => 'لینک خوانده نشد.'], 400);
+            $mob = (string)($in['mobile'] ?? '');
+            $r = sms_send($mob, 'upload', ['LINK' => $t], 'لینک بارگذاری · ' . $user);
+            if ($r['ok']) df_share_log($h, 'sms', ['to' => sms_mask(sms_mobile($mob)), 'by' => $user, 'test' => !empty($r['test']) ? 1 : 0]);
+            df_json(['ok' => $r['ok'], 'error' => $r['ok'] ? '' : $r['msg'], 'msg' => $r['msg']], $r['ok'] ? 200 : 502);
+        }
         case 'upl_desc': {
             if (!df_perm_any(['acc', 'customers'])) df_json(['ok' => false, 'error' => 'دسترسی ندارید'], 403);
             $id = (string)($in['id'] ?? '');
