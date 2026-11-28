@@ -44,3 +44,5 @@ v.php
 inc/verify.php
 inc/captcha.php
 inc/mail.php
+u.php
+inc/upload.php

@@ -204,6 +204,49 @@ try {
             df_json(['ok' => true, 'events' => df_share_log_read($h, $dek)]);
         }
 
+        /* ---------- لینک بارگذاری: مشتری فایل را برای پرونده‌اش می‌فرستد (inc/upload.php) ---------- */
+        case 'upl_create': {
+            if (!df_perm_any(['acc', 'customers'])) df_json(['ok' => false, 'error' => 'دسترسی ندارید'], 403);
+            $ck = mb_substr(trim((string)($in['ck'] ?? '')), 0, 200);
+            if ($ck === '') df_json(['ok' => false, 'error' => 'مشتری مشخص نیست.'], 400);
+            $exp = (int)floor(((int)($in['exp'] ?? 0)) / 1000);
+            if ($exp !== 0 && ($exp < time() + 60 || $exp > time() + 366 * 86400)) df_json(['ok' => false, 'error' => 'مهلت لینک معتبر نیست.'], 400);
+            $mb = (float)($in['maxMb'] ?? 0);
+            if (!($mb >= 0.1) || $mb * 1048576 > UPL_MAX) df_json(['ok' => false, 'error' => 'بیشترین حجم هر فایل باید بین ۰٫۱ تا ۱۰۲۴ مگابایت باشد.'], 400);
+            $maxn = max(0, min(1000, (int)($in['maxn'] ?? 0)));
+            $exts = upl_clean_exts(array_map('strval', (array)($in['types'] ?? [])), (string)($in['extra'] ?? ''));
+            if (empty($in['any']) && !$exts) df_json(['ok' => false, 'error' => 'دست‌کم یک نوع فایل انتخاب کنید (یا «همه‌ی نوع‌ها»).'], 400);
+            [$h, $rec] = upl_create($ck, mb_substr(trim((string)($in['cname'] ?? '')), 0, 160), mb_substr(trim((string)($in['msg'] ?? '')), 0, 1000),
+                $exp, (int)round($mb * 1048576), $maxn, empty($in['any']) ? $exts : [], $dek, $user);
+            df_json(['ok' => true, 'link' => upl_link_public($h, $rec, $dek)]);
+        }
+        case 'upl_list': {
+            if (!df_perm_any(['acc', 'customers'])) df_json(['ok' => false, 'error' => 'دسترسی ندارید'], 403);
+            df_json(['ok' => true] + upl_list(mb_substr((string)($in['ck'] ?? ''), 0, 200), $dek));
+        }
+        case 'upl_revoke': {
+            if (!df_perm_any(['acc', 'customers'])) df_json(['ok' => false, 'error' => 'دسترسی ندارید'], 403);
+            $h = (string)($in['id'] ?? '');
+            if (!preg_match('/^[a-f0-9]{64}$/', $h)) df_json(['ok' => false, 'error' => 'bad id'], 400);
+            upl_revoke($h, $user);
+            df_json(['ok' => true]);
+        }
+        case 'upl_desc': {
+            if (!df_perm_any(['acc', 'customers'])) df_json(['ok' => false, 'error' => 'دسترسی ندارید'], 403);
+            $id = (string)($in['id'] ?? '');
+            if (!upl_valid_id($id) || !upl_set_desc($id, (string)($in['text'] ?? ''), $dek, $user)) df_json(['ok' => false, 'error' => 'فایل پیدا نشد.'], 404);
+            df_json(['ok' => true]);
+        }
+        case 'upl_del': {
+            if (!df_perm_any(['acc', 'customers'])) df_json(['ok' => false, 'error' => 'دسترسی ندارید'], 403);
+            $id = (string)($in['id'] ?? '');
+            if (!upl_valid_id($id)) df_json(['ok' => false, 'error' => 'bad id'], 400);
+            $f = upl_db()['files'][$id] ?? null;
+            upl_file_delete($id);
+            if ($f) df_share_log((string)$f['l'], 'up_del', ['by' => $user]);
+            df_json(['ok' => true]);
+        }
+
         /* ---------- QR تأیید اصالت (inc/verify.php) ---------- */
         case 'vf_put': {
             $t = (string)($in['tok'] ?? ''); $doc = (string)($in['docId'] ?? '');

@@ -11,6 +11,17 @@ df_session_start();
 if (!df_logged_in()) { http_response_code(401); header('Content-Type: text/plain; charset=utf-8'); exit('ابتدا وارد برنامه شوید.'); }
 $dek = df_dek();
 session_write_close();
+/* فایلی که مشتری با «لینک بارگذاری» فرستاده (پرونده‌ی مشتری) */
+if (isset($_GET['up'])) {
+    if (!df_perm_any(['acc', 'customers'])) { http_response_code(403); exit; }
+    $id = (string)$_GET['up'];
+    $db = upl_db(); $f = upl_valid_id($id) ? ($db['files'][$id] ?? null) : null;
+    $l = $f ? ($db['links'][(string)$f['l']] ?? null) : null;
+    $k = $l ? upl_link_key($l, (string)$dek) : null;
+    if (!$f || empty($f['done']) || $k === null) { http_response_code(404); exit; }
+    $m = upl_file_meta($f, $k);
+    gal_stream_chunks(upl_dir($id), 'up:' . $id . ':', (int)$f['size'], UPL_CHUNK, $k, (string)($m['type'] ?? ''), (string)($m['name'] ?? 'file'), isset($_GET['dl']));
+}
 $id = (string)($_GET['id'] ?? '');
 if (!gal_valid_id($id)) { http_response_code(404); exit; }
 $it = gal_items()[$id] ?? null;

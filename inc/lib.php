@@ -14,6 +14,7 @@ require __DIR__ . '/sms.php';
 require __DIR__ . '/mail.php';
 require __DIR__ . '/print.php';
 require __DIR__ . '/gallery.php';
+require __DIR__ . '/upload.php';
 require __DIR__ . '/verify.php';
 require __DIR__ . '/captcha.php';
 

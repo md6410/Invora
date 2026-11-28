@@ -180,7 +180,12 @@ function gal_stream(string $id, string $k, string $type, string $name, bool $dl,
         header('Content-Type: image/jpeg'); header('Content-Length: ' . strlen($p)); header('Cache-Control: private, max-age=600');
         echo $p; exit;
     }
-    $size = (int)$it['size']; $start = 0; $end = $size - 1; $code = 200;
+    gal_stream_chunks(gal_dir($id), $id . ':', (int)$it['size'], GAL_CHUNK, $k, $type, $name, $dl);
+}
+/* پخش تکه‌های رمزشده‌ی یک فایل (گالری یا لینک بارگذاری) با Range؛ $aad پیشوند AAD هر تکه است */
+function gal_stream_chunks(string $dir, string $aad, int $size, int $chunk, string $k, string $type, string $name, bool $dl): void {
+    while (ob_get_level()) ob_end_clean();
+    $start = 0; $end = $size - 1; $code = 200;
     if (!empty($_SERVER['HTTP_RANGE']) && preg_match('/^bytes=(\d*)-(\d*)$/', trim((string)$_SERVER['HTTP_RANGE']), $m) && ($m[1] !== '' || $m[2] !== '')) {
         if ($m[1] === '') { $start = max(0, $size - (int)$m[2]); }
         else { $start = (int)$m[1]; if ($m[2] !== '') $end = min($end, (int)$m[2]); }
@@ -197,10 +202,10 @@ function gal_stream(string $id, string $k, string $type, string $name, bool $dl,
     header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment') . "; filename=\"file\"; filename*=UTF-8''" . rawurlencode($name));
     header('X-Content-Type-Options: nosniff');
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') exit;
-    for ($i = intdiv($start, GAL_CHUNK); $i <= intdiv($end, GAL_CHUNK); $i++) {
-        $p = gal_cdec((string)@file_get_contents(gal_dir($id) . '/' . $i . '.bin'), $k, $id . ':' . $i);
+    for ($i = intdiv($start, $chunk); $i <= intdiv($end, $chunk); $i++) {
+        $p = gal_cdec((string)@file_get_contents($dir . '/' . $i . '.bin'), $k, $aad . $i);
         if ($p === null) break;
-        $cs = $i * GAL_CHUNK; $a = max($start, $cs) - $cs; $b = min($end, $cs + strlen($p) - 1) - $cs;
+        $cs = $i * $chunk; $a = max($start, $cs) - $cs; $b = min($end, $cs + strlen($p) - 1) - $cs;
         echo substr($p, $a, $b - $a + 1);
         flush();
         if (connection_aborted()) break;
