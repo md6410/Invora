@@ -102,7 +102,7 @@ function fa(x){return String(x).replace(/\d/g,function(d){return '۰۱۲۳۴۵۶
 function sz(b){return b>=1048576?fa((b/1048576).toFixed(1))+' مگابایت':fa(Math.max(1,Math.round(b/1024)))+' کیلوبایت'}
 function ext(n){var i=n.lastIndexOf('.');return i>0?n.slice(i+1).toLowerCase():''}
 var q=[],b64=false,netFails=0,left=C.left,busy=false,lock=null;
-function row(file){var d=document.createElement('div');d.className='it';d.innerHTML='<div class="nm"></div><div class="pg"><i></i></div><small class="st"></small>';d.querySelector('.nm').textContent=file.name+' — '+sz(file.size);list.appendChild(d);return d}
+function row(file){var d=document.createElement('div');d.className='it';d.innerHTML='<div class="nm"></div><div class="pg"><i></i></div><small class="st"></small>';var nm=d.querySelector('.nm'),bd=document.createElement('bdi');bd.textContent=file.name;nm.appendChild(bd);nm.appendChild(document.createTextNode(' — '+sz(file.size)));list.appendChild(d);return d}
 function check(file){var e=ext(file.name);if(C.exts.length&&C.exts.indexOf(e)<0)return 'این نوع فایل مجاز نیست (مجاز: '+C.exts.join('، ')+').';if(!file.size)return 'فایل خالی است.';if(file.size>C.maxb)return 'حجم فایل بیشتر از '+sz(C.maxb)+' است.';return ''}
 inp.addEventListener('change',function(){list.innerHTML='';q=[];info.textContent='';[].forEach.call(inp.files,function(file){var r=row(file),er=check(file);if(er){r.classList.add('bad');r.querySelector('.st').textContent=er}else q.push({file:file,row:r})});
  if(left>=0&&q.length>left){info.textContent='فقط '+fa(left)+' فایل دیگر می‌توانید بفرستید؛ بقیه فرستاده نمی‌شوند.';q.slice(left).forEach(function(j){j.row.classList.add('bad');j.row.querySelector('.st').textContent='بیشتر از تعداد مجاز'});q=q.slice(0,left)}
@@ -161,7 +161,7 @@ f.addEventListener('submit',function(e){e.preventDefault();if(busy||!q.length)re
   info.textContent=(ok?fa(ok)+' فایل فرستاده شد. سپاس!':'')+(q.length?' '+fa(q.length)+' فایل نرسید؛ «تلاش دوباره» را بزنید.':(left===0?' تعداد فایل‌های مجاز این لینک تمام شد.':(ok?' برای فرستادن فایل دیگر، دوباره انتخاب کنید.':'')))})});
 })();
 JS;
-$css = '<style>.box{width:min(560px,100%)!important}.rules{margin:0;padding-inline-start:18px;font-size:13.5px}.msg{background:#eef6f4;border-radius:10px;padding:10px 12px;white-space:pre-wrap}'
+$css = '<style>html,body{overflow-x:hidden}.box{width:min(560px,100%)!important;min-width:0;overflow-wrap:anywhere}label{min-width:0}input[type=file]{width:100%;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}.rules{margin:0;padding-inline-start:18px;font-size:13.5px}.msg{background:#eef6f4;border-radius:10px;padding:10px 12px;white-space:pre-wrap}'
     . 'textarea{font:inherit;padding:8px 10px;border:1px solid #c9cfcb;border-radius:8px;background:#f6f7f5;width:100%;resize:vertical}input[type=file]{padding:10px;background:#fff;border-style:dashed}'
     . '.it{border:1px solid #d7dbd7;border-radius:10px;padding:8px 10px;margin-top:8px;font-size:13.5px}.it .nm{word-break:break-all}.pg{height:6px;background:#e3e6e3;border-radius:6px;overflow:hidden;margin:6px 0 2px}.pg i{display:block;height:100%;width:0;background:#1e5a55;transition:width .25s}'
     . '.it.ok .pg i{background:#2c7149}.it.ok .st{color:#2c7149;font-weight:700}.it.bad .st{color:#a8261b}.it.bad .pg{display:none}button:disabled{opacity:.55;cursor:default}#info{font-weight:700;color:#1e5a55}.warn{background:#fff4de;color:#7a4b00;border-radius:8px;padding:6px 10px;font-size:13px}'

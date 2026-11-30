@@ -130,13 +130,17 @@ function upl_revoke(string $h, string $user): void {
     upl_update(function (array &$d) use ($h) { if (isset($d['links'][$h]) && empty($d['links'][$h]['dead'])) { $d['links'][$h]['dead'] = 'revoked'; $d['links'][$h]['deadAt'] = time(); } });
     df_share_log($h, 'revoked', ['by' => $user]);
 }
+/* آخرین زمانی که یک ارسال جلو رفته (شروع یا آخرین تکه‌ی رسیده) */
+function upl_last_activity(string $id, array $f): int {
+    $last = (int)($f['at'] ?? 0);
+    foreach (glob(upl_dir($id) . '/*.bin') ?: [] as $p) $last = max($last, (int)@filemtime($p));
+    return $last;
+}
 /* بارگذاری نیمه‌کاره‌ای که ۲ روز دست نخورده، پاک می‌شود */
 function upl_cleanup_stale(): void {
     foreach (upl_db()['files'] as $id => $f) {
         if (!empty($f['done'])) continue;
-        $last = (int)($f['at'] ?? 0);
-        foreach (glob(upl_dir((string)$id) . '/*.bin') ?: [] as $p) $last = max($last, (int)@filemtime($p));
-        if ($last < time() - 2 * 86400) upl_file_delete((string)$id);
+        if (upl_last_activity((string)$id, $f) < time() - 2 * 86400) upl_file_delete((string)$id);
     }
 }
 
@@ -182,8 +186,9 @@ function upl_begin(string $h, array $l, string $k, string $name, int $size, arra
         if (!$l) return 'این لینک وجود ندارد.';
         if (($st = upl_state($l)) !== 'active') return upl_blocked_msg($st);
         if (($l['maxn'] ?? 0) > 0) {
-            $busy = 0; /* فایل‌های تمام‌شده و آن‌هایی که الان در حال بارگذاری‌اند */
-            foreach ($d['files'] as $f) if (($f['l'] ?? '') === $h && (!empty($f['done']) || (int)$f['at'] > time() - 6 * 3600)) $busy++;
+            /* فایل‌های تمام‌شده و آن‌هایی که همین حالا در حال بارگذاری‌اند؛ ارسالی که ۱۵ دقیقه هیچ تکه‌ای نفرستاده (گیر کرده یا رها شده) جا نمی‌گیرد */
+            $busy = 0;
+            foreach ($d['files'] as $fid => $f) if (($f['l'] ?? '') === $h && (!empty($f['done']) || upl_last_activity((string)$fid, $f) > time() - 900)) $busy++;
             if ($busy >= $l['maxn']) return 'تعداد فایل‌های مجاز این لینک (' . df_fa_num((string)$l['maxn']) . ') پر شده است.';
         }
         $d['files'][$id] = $rec;
