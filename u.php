@@ -97,7 +97,7 @@ $js = <<<'JS'
 (function(){var C=JSON.parse(document.getElementById('cfg').textContent),f=document.getElementById('uf'),inp=document.getElementById('files'),list=document.getElementById('list'),btn=document.getElementById('go'),info=document.getElementById('info'),warn=document.getElementById('warn');
 var dev={};try{var n=navigator,s=screen;dev.scr=s.width+'x'+s.height;dev.dpr=window.devicePixelRatio;dev.vp=innerWidth+'x'+innerHeight;dev.depth=s.colorDepth;dev.tz=Intl.DateTimeFormat().resolvedOptions().timeZone;dev.tzo=new Date().getTimezoneOffset();dev.langs=(n.languages||[n.language]).join(',');dev.plat=n.platform;dev.cores=n.hardwareConcurrency;dev.mem=n.deviceMemory;dev.touch=n.maxTouchPoints;var c=n.connection;if(c){dev.net=c.effectiveType;dev.dl=c.downlink}dev.orient=(s.orientation||{}).type;
  if(n.userAgentData&&n.userAgentData.getHighEntropyValues)n.userAgentData.getHighEntropyValues(['model','platformVersion','fullVersionList','architecture']).then(function(v){dev.model=v.model;dev.platform=v.platform;dev.platformVer=v.platformVersion;dev.mobile=v.mobile;dev.arch=v.architecture;dev.brands=(v.fullVersionList||[]).map(function(b){return b.brand+' '+b.version}).join(', ')})}catch(e){}
-var MOBILE=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent),PAR=MOBILE?2:3,STALL=30000,LOGMAX=8,logged=0;
+var MOBILE=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||navigator.maxTouchPoints>1,PAR=MOBILE?2:3,STALL=30000,LOGMAX=12,logged=0;
 function fa(x){return String(x).replace(/\d/g,function(d){return '۰۱۲۳۴۵۶۷۸۹'[d]})}
 function sz(b){return b>=1048576?fa((b/1048576).toFixed(1))+' مگابایت':fa(Math.max(1,Math.round(b/1024)))+' کیلوبایت'}
 function ext(n){var i=n.lastIndexOf('.');return i>0?n.slice(i+1).toLowerCase():''}
@@ -117,24 +117,33 @@ function xhr(a,body,qs,raw,onp){return new Promise(function(res,rej){var x=new X
  x.onload=function(){stop();var j;try{j=JSON.parse(x.responseText)}catch(e){j={ok:false,error:'HTTP '+x.status}}j.status=x.status;res(j)};
  x.onerror=function(){stop();rej(new Error('خطای شبکه'))};x.onabort=function(){stop()};x.send(raw?body:JSON.stringify(body))})}
 function jpost(a,body){var t=0;function go(){return xhr(a,body).catch(function(e){if(++t>5)throw e;return wait(2000*t).then(go)})}return go()}
-function report(job,msg){if(logged++>=LOGMAX)return;var c=navigator.connection||{};xhr('log',{id:job&&job.id||'',name:job?job.file.name:'',msg:String(msg).slice(0,300),b64:b64?1:0,net:c.effectiveType||'',online:navigator.onLine?1:0,hidden:document.hidden?1:0}).catch(function(){})}
+function report(job,msg){if(logged++>=LOGMAX)return;var c=navigator.connection||{};xhr('log',{id:job&&job.id||'',name:job?job.file.name:'',msg:String(msg).slice(0,300)+(job&&job.file?' [type '+(job.file.type||'?')+']':''),b64:b64?1:0,net:c.effectiveType||'',online:navigator.onLine?1:0,hidden:document.hidden?1:0}).catch(function(){})}
 function wait(ms){return new Promise(function(r){setTimeout(r,ms)})}
 function online(){return navigator.onLine?Promise.resolve():new Promise(function(r){window.addEventListener('online',function(){r()},{once:true})})}
-function readPiece(blob){if(blob.arrayBuffer)return blob.arrayBuffer();return new Promise(function(res,rej){var fr=new FileReader();fr.onload=function(){res(fr.result)};fr.onerror=function(){rej(fr.error)};fr.readAsArrayBuffer(blob)})}
+function limit(pr,ms,msg){return new Promise(function(res,rej){var t=setTimeout(function(){rej(new Error(msg))},ms);pr.then(function(v){clearTimeout(t);res(v)},function(e){clearTimeout(t);rej(e)})})}
+function frRead(blob){return new Promise(function(res,rej){var fr=new FileReader();fr.onload=function(){res(fr.result)};fr.onerror=function(){rej(fr.error||new Error('FileReader'))};fr.readAsArrayBuffer(blob)})}
+/* reading a picked file can hang on some phones (file providers of gallery/messenger apps): never wait forever; try the second way */
+var readWay=0;
+function readPiece(job,blob){var ways=[function(){return blob.arrayBuffer?blob.arrayBuffer():frRead(blob)},function(){return frRead(blob)}];
+ function tryWay(k,n){return limit(ways[k](),15000,'خواندن فایل در گوشی تمام نشد').then(function(b){readWay=k;return b}).catch(function(e){report(job,'read way '+k+': '+(e&&((e.name&&e.name!=='Error'?e.name+' ':'')+(e.message||''))||e));if(n>=1)throw e;return tryWay(1-k,n+1)})}
+ return tryWay(readWay,0)}
 function toB64(buf){var u=new Uint8Array(buf),s='',i;for(i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)}
 function sendPiece(job,i,tries){var st=i*C.chunk,blob=job.file.slice(st,Math.min(job.file.size,st+C.chunk));
  /* read the piece first: a photo that is only in the cloud (Google Photos, iCloud) cannot be read and must not be retried forever */
- return readPiece(blob).catch(function(e){throw {fatal:'گوشی اجازه‌ی خواندن این فایل را نداد. اگر عکس در Google Photos یا فضای ابری است، اول آن را در گوشی دانلود کنید (یا از برنامه‌ی «فایل‌ها» انتخاب کنید) و دوباره بفرستید.',log:'read: '+(e&&e.name||e)}})
- .then(function(buf){return online().then(function(){var enc=b64;return xhr('chunk',enc?toB64(buf):buf,'&id='+job.id+'&i='+i+(enc?'&enc=b64':''),true,function(l){job.prog[i]=enc?l*0.75:l;job.show()})})})
+ job.stage('در حال خواندن فایل از گوشی…');
+ return readPiece(job,blob).catch(function(e){throw {fatal:'گوشی اجازه‌ی خواندن این فایل را نداد. اگر عکس در Google Photos یا فضای ابری است، اول آن را در گوشی دانلود کنید (یا از برنامه‌ی «فایل‌ها» انتخاب کنید) و دوباره بفرستید.',log:'read: '+(e&&e.name||e)}})
+ .then(function(buf){job.stage('در حال ارسال'+(b64?' (روش متنی)':'')+'…');return online().then(function(){var enc=b64;return xhr('chunk',enc?toB64(buf):buf,'&id='+job.id+'&i='+i+(enc?'&enc=b64':''),true,function(l){job.prog[i]=enc?l*0.75:l;job.show()})})})
  .then(function(j){
   if(j.ok){netFails=0;return}if(j.status===403&&!b64){b64=true;report(job,'403 -> b64');return sendPiece(job,i,tries)}if(j.status===404||j.status===410)throw {fatal:j.error||'این لینک دیگر فعال نیست.'};throw new Error(j.error||'HTTP '+j.status)})
  .catch(function(e){if(e&&e.fatal)throw e;job.prog[i]=0;job.show();
   /* some mobile networks drop raw binary bodies without any status: after 2 dropped pieces switch to text (base64) */
   if(!b64&&++netFails>=2){b64=true;report(job,'net fails -> b64: '+(e&&e.message))}
-  if(tries===2||tries===5)report(job,'piece '+i+' try '+tries+': '+(e&&e.message));
-  if(tries>=10)throw new Error('اتصال برقرار نشد ('+(e&&e.message||'')+').');job.row.querySelector('.st').textContent='اتصال قطع شد؛ تلاش دوباره…';return wait(Math.min(20000,1000*Math.pow(2,tries))).then(function(){return sendPiece(job,i,tries+1)})})}
+  if(tries===0||tries===2||tries===5)report(job,'piece '+i+' try '+tries+': '+(e&&e.message));
+  if(tries>=10)throw new Error('اتصال برقرار نشد ('+(e&&e.message||'')+').');job.stage('ارسال نشد ('+(e&&e.message||'')+')؛ تلاش دوباره…');return wait(Math.min(20000,1000*Math.pow(2,tries))).then(function(){return sendPiece(job,i,tries+1)})})}
 function upload(job){var r=job.row,bar=r.querySelector('.pg i'),st=r.querySelector('.st');r.classList.remove('bad','ok');job.prog={};job.done=0;
- job.show=function(){var p=job.done;for(var k in job.prog)p+=job.prog[k];var pc=Math.min(99,Math.floor(p/job.file.size*100));bar.style.width=pc+'%';st.textContent=fa(pc)+'٪ — '+sz(Math.min(p,job.file.size))+' از '+sz(job.file.size)};
+ job.st='';job.stage=function(t){job.st=t;job.show()};
+ job.show=function(){var p=job.done;for(var k in job.prog)p+=job.prog[k];var pc=Math.min(99,Math.floor(p/job.file.size*100));bar.style.width=pc+'%';st.textContent=fa(pc)+'٪ — '+(p>0?sz(Math.min(p,job.file.size)):'۰')+' از '+sz(job.file.size)+(job.st?' · '+job.st:'')};
+ st.textContent='در حال آماده‌سازی…';
  return jpost('init',{name:job.file.name,size:job.file.size,lastMod:job.file.lastModified||0,sender:f.sender.value,note:f.note.value,dev:dev}).then(function(j){if(!j.ok)throw {fatal:j.error||'فرستاده نشد.',nolog:1};job.id=j.id;
   var total=j.chunks,next=0;job.show();
   function worker(){if(next>=total)return Promise.resolve();var i=next++;return sendPiece(job,i,0).then(function(){delete job.prog[i];job.done+=Math.min(C.chunk,job.file.size-i*C.chunk);job.show();return worker()})}
