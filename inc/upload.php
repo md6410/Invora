@@ -64,14 +64,15 @@ function upl_link_info(array $l, string $dek): array {
     return is_array($m) ? $m : [];
 }
 
-function upl_create(string $ck, string $cname, string $msg, int $exp, int $maxb, int $maxn, array $exts, string $dek, string $user): array {
+/* $who: the person of an organisation the link is for (pid = id of that person in the customer, pname = name) */
+function upl_create(string $ck, string $cname, string $msg, int $exp, int $maxb, int $maxn, array $exts, string $dek, string $user, array $who = []): array {
     df_log_keys_ensure($dek);
     $t = df_b64u(random_bytes(16)); $h = upl_hash($t); $k = random_bytes(32);
     $J = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
     $rec = ['created' => time(), 'by' => $user, 'exp' => $exp, 'maxb' => $maxb, 'maxn' => $maxn, 'exts' => $exts, 'n' => 0, 'dead' => '', 'deadAt' => 0,
         'kw' => base64_encode(df_enc($k, $dek, 'uplk')), 'ku' => base64_encode(df_enc($k, upl_tok_key($t), 'uplk')),
         'te' => base64_encode(df_enc($t, $dek, 'tok')),
-        'ce' => base64_encode(df_enc(json_encode(['ck' => $ck, 'name' => $cname, 'msg' => $msg], $J), $dek, 'uplc')),
+        'ce' => base64_encode(df_enc(json_encode(['ck' => $ck, 'name' => $cname, 'msg' => $msg, 'pid' => (string)($who['pid'] ?? ''), 'pname' => (string)($who['pname'] ?? '')], $J), $dek, 'uplc')),
         /* the request text for the uploader page, readable with the token only */
         'mt' => base64_encode(df_enc(json_encode(['msg' => $msg], $J), upl_tok_key($t), 'uplt'))];
     upl_update(function (array &$d) use ($h, $rec) { $d['links'][$h] = $rec; });
@@ -80,7 +81,7 @@ function upl_create(string $ck, string $cname, string $msg, int $exp, int $maxb,
 function upl_link_public(string $h, array $l, string $dek): array {
     $t = df_dec((string)base64_decode((string)($l['te'] ?? '')), $dek, 'tok');
     $i = upl_link_info($l, $dek);
-    return ['id' => $h, 'url' => $t ? df_base_url() . 'u.php?t=' . $t : '', 'ck' => (string)($i['ck'] ?? ''), 'cname' => (string)($i['name'] ?? ''), 'msg' => (string)($i['msg'] ?? ''),
+    return ['id' => $h, 'url' => $t ? df_base_url() . 'u.php?t=' . $t : '', 'ck' => (string)($i['ck'] ?? ''), 'cname' => (string)($i['name'] ?? ''), 'pid' => (string)($i['pid'] ?? ''), 'pname' => (string)($i['pname'] ?? ''), 'msg' => (string)($i['msg'] ?? ''),
         'created' => (int)$l['created'] * 1000, 'exp' => (int)($l['exp'] ?? 0) * 1000, 'maxb' => (int)($l['maxb'] ?? 0), 'maxn' => (int)($l['maxn'] ?? 0),
         'exts' => array_values((array)($l['exts'] ?? [])), 'n' => (int)($l['n'] ?? 0), 'by' => (string)($l['by'] ?? ''), 'state' => upl_state($l), 'deadAt' => (int)($l['deadAt'] ?? 0) * 1000];
 }

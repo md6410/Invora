@@ -217,7 +217,8 @@ try {
             $exts = upl_clean_exts(array_map('strval', (array)($in['types'] ?? [])), (string)($in['extra'] ?? ''));
             if (empty($in['any']) && !$exts) df_json(['ok' => false, 'error' => 'دست‌کم یک نوع فایل انتخاب کنید (یا «همه‌ی نوع‌ها»).'], 400);
             [$h, $rec] = upl_create($ck, mb_substr(trim((string)($in['cname'] ?? '')), 0, 160), mb_substr(trim((string)($in['msg'] ?? '')), 0, 1000),
-                $exp, (int)round($mb * 1048576), $maxn, empty($in['any']) ? $exts : [], $dek, $user);
+                $exp, (int)round($mb * 1048576), $maxn, empty($in['any']) ? $exts : [], $dek, $user,
+                ['pid' => preg_replace('/[^A-Za-z0-9_-]/', '', mb_substr((string)($in['pid'] ?? ''), 0, 64)), 'pname' => mb_substr(trim((string)($in['pname'] ?? '')), 0, 160)]);
             df_json(['ok' => true, 'link' => upl_link_public($h, $rec, $dek)]);
         }
         case 'upl_list': {
