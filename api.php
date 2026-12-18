@@ -580,6 +580,13 @@ try {
             $r = df_upd_run(true, $a === 'update_apply', $user);
             df_json(['ok' => empty($r['error']), 'error' => $r['error'] ?? '', 'r' => $r, 'upd' => df_upd_status()], empty($r['error']) ? 200 : 502);
         }
+        case 'update_progress':
+            if (!$admin) df_json(['ok' => false, 'error' => 'فقط مدیر'], 403);
+            df_json(['ok' => true, 'p' => df_upd_prog_read()]);
+        case 'update_cancel':
+            if (!$admin) df_json(['ok' => false, 'error' => 'فقط مدیر'], 403);
+            df_write_atomic(df_upd_cancel_flag(), (string)time());
+            df_json(['ok' => true]);
         case 'update_cfg': {
             if (!$admin) df_json(['ok' => false, 'error' => 'فقط مدیر'], 403);
             $auto = !empty($in['auto']); $every = max(5, min(1440, (int)($in['every'] ?? 10)));

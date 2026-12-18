@@ -43,6 +43,41 @@ function df_http(string $url, int $timeout = 20, array $headers = []): array {
     return [$code, $b === false ? '' : (string)$b];
 }
 
+/* progress of an install (read by the page while it runs) and a cancel flag the page can raise; both are small files in the data folder */
+class DfUpdCancelled extends RuntimeException {}
+function df_upd_prog(string $stage, int $pct, array $extra = [], bool $cancelable = true): void {
+    @df_write_atomic(df_path('update-progress.json'), json_encode(['stage' => $stage, 'pct' => max(0, min(100, $pct)), 'cancelable' => $cancelable, 'at' => time()] + $extra, JSON_UNESCAPED_UNICODE));
+}
+function df_upd_prog_read(): array { $j = json_decode((string)@file_get_contents(df_path('update-progress.json')), true); return is_array($j) ? $j : []; }
+function df_upd_cancel_flag(): string { return df_path('update-cancel'); }
+function df_upd_check_cancel(): void { clearstatcache(true, df_upd_cancel_flag()); if (is_file(df_upd_cancel_flag())) throw new DfUpdCancelled('به‌روزرسانی لغو شد.'); }
+/* download with progress: the percent (when GitHub says the size) and the bytes are written for the page; a raised cancel flag stops the transfer */
+function df_http_dl(string $url, int $timeout, int $from, int $to, int $est = 0): array {
+    if (!function_exists('curl_init')) { df_upd_prog('دریافت نسخه‌ی تازه از گیت‌هاب…', $from); return df_http($url, $timeout); }
+    $c = curl_init($url); $last = 0.0;
+    curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 5,
+        CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_SSL_VERIFYPEER => true, CURLOPT_USERAGENT => 'Invora-Updater',
+        CURLOPT_NOPROGRESS => false,
+        CURLOPT_PROGRESSFUNCTION => function ($r, $dlTotal, $dlNow) use (&$last, $from, $to, $est) {
+            $t = microtime(true);
+            if ($t - $last >= 0.4) {
+                $last = $t;
+                clearstatcache(true, df_upd_cancel_flag());
+                if (is_file(df_upd_cancel_flag())) return 1;
+                $frac = $dlTotal > 0 ? min(1, $dlNow / $dlTotal) : ($est > 0 ? min(0.97, $dlNow / $est) : 0);
+                df_upd_prog('در حال دریافت از گیت‌هاب', $from + (int)round(($to - $from) * $frac), ['bytes' => (int)$dlNow, 'total' => (int)$dlTotal]);
+            }
+            return 0;
+        }]);
+    if (defined('CURLOPT_PROTOCOLS')) curl_setopt($c, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+    $b = curl_exec($c);
+    $errno = curl_errno($c);
+    $code = $b === false ? 0 : (int)curl_getinfo($c, CURLINFO_HTTP_CODE);
+    curl_close($c);
+    if ($errno === 42 || (is_file(df_upd_cancel_flag()))) throw new DfUpdCancelled('به‌روزرسانی لغو شد.');
+    return [$code, $b === false ? '' : (string)$b];
+}
+
 /* latest commit of the branch: GitHub API, falling back to the git smart-HTTP ref list */
 function df_upd_latest(): ?array {
     [$c, $b] = df_http(DF_GH_API . '/repos/' . DF_UPDATE_REPO . '/commits/' . rawurlencode(DF_UPDATE_BRANCH), 15, ['Accept: application/vnd.github+json']);
@@ -105,10 +140,15 @@ function df_upd_apply(array $latest, string $by): array {
     $lock = fopen($lp . '/update.lock', 'c');
     if (!flock($lock, LOCK_EX | LOCK_NB)) return ['ok' => false, 'error' => 'به‌روزرسانی دیگری در حال انجام است.'];
     try {
+        @unlink(df_upd_cancel_flag());
+        df_upd_prog('آماده‌سازی…', 1);
+        $est = (int)(df_read('update.json', [])['zipSize'] ?? 0);
         $sha = $latest['sha'];
-        [$c, $zipData] = df_http(DF_GH_ZIP . '/' . DF_UPDATE_REPO . '/zip/' . $sha, 60);
-        if ($c !== 200 || strncmp($zipData, "PK", 2) !== 0) [$c, $zipData] = df_http(DF_GH_API . '/repos/' . DF_UPDATE_REPO . '/zipball/' . $sha, 60);
+        [$c, $zipData] = df_http_dl(DF_GH_ZIP . '/' . DF_UPDATE_REPO . '/zip/' . $sha, 120, 2, 60, $est);
+        if ($c !== 200 || strncmp($zipData, "PK", 2) !== 0) [$c, $zipData] = df_http_dl(DF_GH_API . '/repos/' . DF_UPDATE_REPO . '/zipball/' . $sha, 120, 2, 60, $est);
         if ($c !== 200 || strncmp($zipData, "PK", 2) !== 0) throw new RuntimeException('دریافت فایل نسخه‌ی تازه از گیت‌هاب ممکن نشد.');
+        $zsz = strlen($zipData); df_update('update.json', function (array &$s) use ($zsz) { $s['zipSize'] = $zsz; }, []);
+        df_upd_check_cancel(); df_upd_prog('بررسی فایل‌های نسخه‌ی تازه', 62);
         if (!class_exists('ZipArchive')) throw new RuntimeException('افزونه‌ی zip در PHP فعال نیست (Select PHP Version ← zip).');
         $zf = df_path('tmp-update.zip');
         df_write_atomic($zf, $zipData);
@@ -137,6 +177,7 @@ function df_upd_apply(array $latest, string $by): array {
             try { token_get_all($content, TOKEN_PARSE); }
             catch (Throwable $e) { throw new RuntimeException('خطای نحوی در ' . $p . ' (خط ' . $e->getLine() . '): نصب نشد.'); }
         }
+        df_upd_check_cancel(); df_upd_prog('پشتیبان‌گیری از فایل‌های فعلی', 75);
         /* back up the current files */
         $root = df_app_root();
         $bk = df_path('releases/previous');
@@ -145,6 +186,7 @@ function df_upd_apply(array $latest, string $by): array {
         $backed = [];
         foreach ($current as $p) if (is_file($root . '/' . $p)) { $dst = $bk . '/' . $p; if (!is_dir(dirname($dst))) @mkdir(dirname($dst), 0700, true); if (@copy($root . '/' . $p, $dst)) $backed[] = $p; }
         $oldRel = df_release();
+        df_upd_check_cancel(); df_upd_prog('در حال نصب فایل‌ها (از این مرحله لغو ممکن نیست)', 82, [], false);
         /* install */
         $written = [];
         try {
@@ -160,11 +202,13 @@ function df_upd_apply(array $latest, string $by): array {
             throw $e;
         }
         df_upd_opcache($written);
+        df_upd_prog('بررسی سلامت سایت', 95, [], false);
         $h = df_upd_health();
         if ($h['ok'] === false) {
             df_upd_restore($backed, $bk, $root, array_keys($files));
             throw new RuntimeException('سایت بعد از نصب نسخه‌ی ' . $ver . ' بالا نیامد (' . $h['note'] . ')؛ نسخه‌ی قبلی برگردانده شد.');
         }
+        df_upd_prog('نصب شد', 100, [], false);
         return ['ok' => true, 'version' => $ver, 'sha' => $sha, 'from' => $oldRel['version'] ?? '', 'note' => $h['note']];
     } finally { flock($lock, LOCK_UN); fclose($lock); }
 }
@@ -198,6 +242,9 @@ function df_upd_run(bool $force, bool $install, string $by): array {
     if (!$force && ($st['failedSha'] ?? '') === $latest['sha']) return $out + ['available' => true, 'error' => (string)($st['lastError'] ?? '')];
     try {
         $r = df_upd_apply($latest, $by);
+    } catch (DfUpdCancelled $e) {
+        @unlink(df_upd_cancel_flag()); @unlink(df_path('tmp-update.zip')); df_upd_prog('لغو شد', 0, [], false);
+        return array_merge($out, ['updated' => false, 'cancelled' => true, 'error' => '']);
     } catch (Throwable $e) {
         $r = ['ok' => false, 'error' => $e->getMessage()];
     }
